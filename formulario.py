@@ -10,7 +10,7 @@ import streamlit as st
 from auth import cargar_usuarios
 from certificados import validar_certificado_aprobado
 from concurrencia import LOCK_ALTAS, intentar_lock_sheet
-from zonas import lista_zonas_agrupadas, zonas_disponibles, zona_excepcion
+from zonas import lista_zonas_agrupadas
 
 # Cargos de promotor por canal: a estos cargos (y solo a estos) se les exige
 # contrato + DNI en OneDrive y certificado de evaluación aprobado. Supervisor,
@@ -56,16 +56,6 @@ DEALERS_CON_HORARIO_OUTBOUND = {"KONECTA SAC", "SALESLAND"}
 # Confirmado 03/11/2026.
 DEALERS_CANAL_DIRECTAS_OUTBOUND = {"KONECTA SAC", "SALESLAND"}
 
-# Mismos 2 socios otra vez, más WOW TEL. Reingreso libre: se permite
-# reingresar aunque la última fecha de cese sea del 2026 (ver
-# validar_reingreso). Grupo Creed queda FUERA a propósito — en OUTBOUND
-# siempre fue el socio "estricto" (sí exige documentos desde el alta, a
-# diferencia de Konecta/Salesland), así que mantiene la regla estricta de
-# reingreso igual que Nogales/Interconexión/Multiple Force. El bloqueo por
-# antecedente de calidad/fraude sigue aplicando 100% a los 3, sin excepción.
-# Confirmado 04/11/2026.
-DEALERS_REINGRESO_LIBRE = {"WOW TEL", "KONECTA SAC", "SALESLAND"}
-
 # Carpeta local en el VPS donde se deja una copia del contrato/DNI subidos por
 # la web, con la MISMA estructura de carpetas que OneDrive (RAZON SOCIAL /
 # CONTRATOS NUEVOS USUARIOS | DNI NUEVOS USUARIOS). Un script en la PC de
@@ -105,25 +95,6 @@ SUPERVISORES_EXCEPCION_KONECTA = [
 def carpeta_onedrive_dealer(razon: str) -> str:
     razon_limpia = limpiar_texto(razon).upper()
     return CARPETA_ONEDRIVE_POR_RAZON.get(razon_limpia, razon_limpia)
-
-
-# Igual que CARPETA_ONEDRIVE_POR_RAZON, pero para lo que se GRABA en la columna
-# RAZON SOCIAL de colaboradores: usuarios.json usa "NOGALES HIGH SAC" / "GRUPO
-# CREED SAC" (sin puntos) como valor interno — y DEALERS_CON_OUTBOUND compara
-# contra esa forma exacta, así que usuarios.json NO se toca — pero el histórico
-# de colaboradores ya tenía esos dos dealers con puntos ("...S.A.C."). Sin este
-# mapeo, un alta nueva queda con una RAZON SOCIAL que no calza con el histórico
-# y el dealer aparece duplicado en los reportes (confirmado 08/11/2026 con
-# Nogales: "NOGALES HIGH SAC" con 5 colaboradores nuevos vs "NOGALES HIGH
-# S.A.C." con 79 históricos, en vez de una sola fila de 84).
-RAZON_SOCIAL_HISTORICA = {
-    "NOGALES HIGH SAC": "NOGALES HIGH S.A.C.",
-    "GRUPO CREED SAC": "GRUPO CREED S.A.C.",
-}
-
-
-def razon_social_historica(razon: str) -> str:
-    return RAZON_SOCIAL_HISTORICA.get(limpiar_texto(razon).upper(), razon)
 
 # =========================
 # HORA PERÚ
@@ -588,12 +559,6 @@ def validar_formulario(campos: dict, df_colab: pd.DataFrame) -> list[str]:
     # mismo archivo- y no al revés, o WOW TEL siempre caía en el bloque de
     # Dealers (Supervisor a cargo / DNI supervisor / Coordinador) sin poder
     # completarlos nunca, porque esos campos no existen en su formulario.
-    # Igual que Supervisor/Coordinador: si la Provincia elegida todavía no tiene
-    # distritos cargados en la hoja, no se exige (no se puede pedir elegir algo
-    # que el desplegable ni siquiera ofrece).
-    if campos.get("_HAY_DISTRITO_DISPONIBLE", True):
-        requeridos.append(("DISTRITO", "Distrito"))
-
     if canal == "VENTAS INDIRECTAS":
         requeridos += [
             ("DEPARTAMENTO", "Departamento"),
@@ -755,12 +720,10 @@ def validar_reingreso(df_colab: pd.DataFrame, dni_limpio: str, fecha_alta, razon
        reciente: se permite el reingreso solo si es del 2025 o anterior. Si
        es del 2026 en adelante, se bloquea — salvo que esa baja haya sido por
        cierre de operación, que sí se permite igual.
-       EXCEPCIÓN: si el alta nueva es para un dealer de DEALERS_REINGRESO_LIBRE
-       (WOW TEL, Konecta, Salesland; razon_nueva), esta restricción por
-       fecha de cese no aplica — permiten reingresos libremente aunque el
-       cese sea del 2026. Grupo Creed NO entra en la excepción (mantiene la
-       regla estricta). El bloqueo por antecedentes de calidad/fraude
-       (paso 2) sigue aplicando 100% igual para los 3, sin excepción.
+       EXCEPCIÓN: si el alta nueva es para WOW TEL (razon_nueva), esta
+       restricción por fecha de cese no aplica — WOW TEL permite reingresos
+       libremente aunque el cese sea del 2026. El bloqueo por antecedentes
+       de calidad/fraude (paso 2) sigue aplicando igual para WOW TEL.
     4. Si hay un registro previo (se permita o no el reingreso), se informa
        el dealer/partner donde trabajó antes.
     """
@@ -791,28 +754,19 @@ def validar_reingreso(df_colab: pd.DataFrame, dni_limpio: str, fecha_alta, razon
             ), False
 
     # 2) Antecedente de calidad/fraude en CUALQUIER registro histórico
-    # (activo o inactivo) → bloquea siempre, sin importar la fecha. Se listan
-    # TODOS los registros con antecedente (no solo el primero que se
-    # encuentre), para que backoffice tenga el detalle completo y pueda
-    # validar/descartar el alta con toda la información. Confirmado
-    # 04/11/2026 (pedido "necesito que arroje todos los errores... para
-    # validar y descartar").
+    # (activo o inactivo) → bloquea siempre, sin importar la fecha.
     if "MOTIVO" in encontrados.columns:
-        antecedentes = []
         for _, row in encontrados.iterrows():
             motivo_row = row.get("MOTIVO", "")
             if _motivo_es_antecedente_calidad_fraude(motivo_row):
                 razon = limpiar_texto(row.get("RAZON SOCIAL", ""))
                 nombre = _nombre_colaborador(row)
-                antecedentes.append(
-                    f"• Motivo: {limpiar_texto(motivo_row)} | Empresa: {razon} | Nombre: {nombre}"
-                )
-        if antecedentes:
-            return False, (
-                f"❌ El DNI {dni_limpio} registra {len(antecedentes)} antecedente(s) de salida "
-                "por calidad o posible fraude y no se permite su reingreso:\n"
-                + "\n".join(antecedentes)
-            ), False
+                return False, (
+                    f"❌ El DNI {dni_limpio} registra un antecedente de salida por calidad "
+                    f"o posible fraude y no se permite su reingreso.\n"
+                    f"Motivo registrado: {limpiar_texto(motivo_row)}\n"
+                    f"Empresa: {razon} | Nombre: {nombre}"
+                ), False
 
     # 3) Fecha de cese más reciente (y el MOTIVO/RAZON SOCIAL de esa misma
     # fila, no de cualquier fila — para poder aplicar la excepción de cierre
@@ -837,32 +791,17 @@ def validar_reingreso(df_colab: pd.DataFrame, dni_limpio: str, fecha_alta, razon
         ultima_baja, motivo_ultima_baja, razon_ultima_baja = max(bajas, key=lambda t: t[0])
         info_dealer = f"\nÚltima empresa: {razon_ultima_baja}" if razon_ultima_baja else ""
 
-        # Historial completo (todas las bajas encontradas, más reciente
-        # primero), con motivo — no solo la última — para que backoffice vea
-        # todo el detalle y pueda validar/descartar el alta por su cuenta
-        # aunque el sistema no la bloquee. Confirmado 04/11/2026.
-        bajas_ordenadas = sorted(bajas, key=lambda t: t[0], reverse=True)
-        historial = "\n".join(
-            f"• {f} — {limpiar_texto(m) or 'sin motivo registrado'}" + (f" ({r})" if r else "")
-            for f, m, r in bajas_ordenadas
-        )
-
-        razon_nueva_norm = _normalizar_razon(razon_nueva)
-        es_reingreso_libre = razon_nueva_norm in {_normalizar_razon(d) for d in DEALERS_REINGRESO_LIBRE}
-        if ultima_baja.year >= 2026 and not _motivo_es_cierre_operacion(motivo_ultima_baja) and not es_reingreso_libre:
+        es_wow_tel_nuevo = _normalizar_razon(razon_nueva) == _normalizar_razon("WOW TEL")
+        if ultima_baja.year >= 2026 and not _motivo_es_cierre_operacion(motivo_ultima_baja) and not es_wow_tel_nuevo:
             return False, (
                 f"❌ El DNI {dni_limpio} registra una baja/cese del {ultima_baja} (año {ultima_baja.year}).\n"
                 "Solo se permite el reingreso si la última fecha de cese es del 2025 o anterior "
                 "(salvo baja por cierre de operación)."
-                f"{info_dealer}\nHistorial de bajas:\n{historial}"
+                f"{info_dealer}"
             ), True
 
         # Reingreso permitido (2025 o anterior, o cierre de operación) → advertencia, no bloquea.
-        return True, (
-            f"ℹ️ Antecedente laboral encontrado. Último motivo: "
-            f"{limpiar_texto(motivo_ultima_baja) or 'sin motivo registrado'}."
-            f"{info_dealer}\nHistorial de bajas:\n{historial}"
-        ), True
+        return True, f"ℹ️ Antecedente laboral encontrado.{info_dealer}", True
 
     return True, "", False
 
@@ -1161,9 +1100,9 @@ def mostrar_formulario(hoja_colaboradores, hoja_ubicaciones, hoja_asistencia=Non
             "FECHA CREACIÓN USUARIO",
             value=hoy_alta,
             min_value=hoy_alta - timedelta(days=1),
-            max_value=hoy_alta + timedelta(days=3),
+            max_value=hoy_alta + timedelta(days=5),
             key=k("fecha_creacion"),
-            help="Permite ayer, hoy o hasta 3 días hacia adelante (para cubrir fines de semana)."
+            help="Permite ayer, hoy o hasta 5 días hacia adelante (para cubrir fines de semana)."
         )
         contrato_firmado = st.selectbox("CONTRATO FIRMADO", ["SI"], index=0, key=k("contrato_firmado"))
 
@@ -1243,7 +1182,6 @@ def mostrar_formulario(hoja_colaboradores, hoja_ubicaciones, hoja_asistencia=Non
     hay_coordinador_disponible = True
     hay_supervisor_disponible = True
     hay_supervisor_directo_disponible = True
-    hay_distrito_disponible = True
 
     if canal == "VENTAS INDIRECTAS":
         # ── DEALERS: jerarquía completa ────────────────────────────────
@@ -1268,26 +1206,11 @@ def mostrar_formulario(hoja_colaboradores, hoja_ubicaciones, hoja_asistencia=Non
             if st.session_state.get(k("distrito"), "") not in [""] + distritos:
                 st.session_state[k("distrito")] = ""
             distrito = st.selectbox("DISTRITO", [""] + distritos, key=k("distrito"))
-            # Obligatorio solo cuando hay distritos para elegir (misma regla que
-            # Supervisor/Coordinador): si la Provincia todavía no tiene distritos
-            # cargados en la hoja, no se puede exigir elegir uno que no existe.
-            hay_distrito_disponible = bool(distritos)
 
-            # Zona Agrupada: filtrada por Departamento → Provincia → Distrito
-            # (zonas.py cruza esa ubicación contra el Excel de ubigeos). La
-            # Libertad tiene zona fija por regla de negocio (Chiclayo), que no
-            # coincide con su mapeo geográfico en el Excel. Confirmado 06/11/2026.
-            opciones_zona = zonas_disponibles(departamento, provincia, distrito)
-            zona_fija = zona_excepcion(departamento)
-            if zona_fija:
-                st.session_state[k("zona_agrupada")] = zona_fija
-                zona_agrupada = st.selectbox(
-                    "ZONA AGRUPADA", [zona_fija], key=k("zona_agrupada"), disabled=True,
-                    help=f"{departamento} usa siempre la zona {zona_fija} (regla de negocio).")
-            else:
-                if st.session_state.get(k("zona_agrupada"), "") not in [""] + opciones_zona:
-                    st.session_state[k("zona_agrupada")] = ""
-                zona_agrupada = st.selectbox("ZONA AGRUPADA", [""] + opciones_zona, key=k("zona_agrupada"))
+            # Zona Agrupada: selector dinámico desde el Excel de ubigeos (data/).
+            # st.selectbox ya filtra al escribir (ej. "Lima" muestra LIMA NORTE,
+            # LIMA SUR, etc.), no requiere un componente aparte.
+            zona_agrupada = st.selectbox("ZONA AGRUPADA", [""] + lista_zonas_agrupadas(), key=k("zona_agrupada"))
 
             # Jerarquía: Coordinador es el rango más alto, no reporta a nadie
             # — no tiene sentido pedirle que se elija un Coordinador a sí
@@ -1390,7 +1313,6 @@ def mostrar_formulario(hoja_colaboradores, hoja_ubicaciones, hoja_asistencia=Non
             if st.session_state.get(k("distrito_directo"), "") not in [""] + distritos_d:
                 st.session_state[k("distrito_directo")] = ""
             distrito = st.selectbox("DISTRITO", [""] + distritos_d, key=k("distrito_directo"))
-            hay_distrito_disponible = bool(distritos_d)
         with col_u2d:
             st.text_input("SUPERVISOR", value=supervisor_directo, disabled=True, key=k("sup_directo_display"))
 
@@ -1440,7 +1362,7 @@ def mostrar_formulario(hoja_colaboradores, hoja_ubicaciones, hoja_asistencia=Non
 
         campos = {
             "FECHA MOV": "",
-            "RAZON SOCIAL": razon_social_historica(razon),
+            "RAZON SOCIAL": razon,
             "CANAL": limpiar_texto(canal_mostrar),
             "SUB CANAL": limpiar_texto(subcanal),
             "TIPO_GESTION": limpiar_texto(tipo_gestion),
@@ -1516,7 +1438,6 @@ def mostrar_formulario(hoja_colaboradores, hoja_ubicaciones, hoja_asistencia=Non
             "_HAY_COORDINADOR_DISPONIBLE": hay_coordinador_disponible,
             "_HAY_SUPERVISOR_DISPONIBLE": hay_supervisor_disponible,
             "_HAY_SUPERVISOR_DIRECTO_DISPONIBLE": hay_supervisor_directo_disponible,
-            "_HAY_DISTRITO_DISPONIBLE": hay_distrito_disponible,
             # Para Konecta/Salesland, la columna "CANAL" que se guarda ahora
             # dice "VENTAS DIRECTAS" (ver DEALERS_CANAL_DIRECTAS_OUTBOUND),
             # pero el formulario que llenaron SÍ fue el de Indirecto/Outbound
@@ -1525,6 +1446,17 @@ def mostrar_formulario(hoja_colaboradores, hoja_ubicaciones, hoja_asistencia=Non
             # "CANAL" para decidirlo. Confirmado 03/11/2026.
             "_CANAL_INTERNO": limpiar_texto(canal),
         }
+
+        # ── DOCUMENTOS: validar que estén subidos antes de pasar a Sheets ──
+        if requiere_documentos and (archivo_contrato is None or archivo_dni is None):
+            faltantes_doc = []
+            if archivo_contrato is None:
+                faltantes_doc.append("contrato firmado")
+            if archivo_dni is None:
+                faltantes_doc.append("copia de DNI")
+            st.error(f"❌ Falta subir: {', '.join(faltantes_doc)}.")
+            st.session_state[guardando_key] = False
+            return
 
         # ── BLOQUEO DE DUPLICADOS (punto D) ──────────────────────────────────
         # LOCK_ALTAS serializa este bloque entre todas las sesiones del mismo
@@ -1545,20 +1477,6 @@ def mostrar_formulario(hoja_colaboradores, hoja_ubicaciones, hoja_asistencia=Non
             # Así no se congela el formulario mientras llenas campos.
             df_colab = leer_colaboradores(hoja_colaboradores, forzar=True)
             errores = validar_formulario(campos, df_colab)
-
-            # ── DOCUMENTOS: se suma a la misma lista de errores, no corta el
-            # flujo antes de validar reingreso/antecedentes. Antes, si
-            # faltaba el documento, se cortaba aquí con un return y nunca se
-            # llegaba a revisar calidad/fraude/reingreso — backoffice no se
-            # enteraba de antecedentes graves hasta no subir el PDF primero.
-            # Confirmado 04/11/2026.
-            if requiere_documentos and (archivo_contrato is None or archivo_dni is None):
-                faltantes_doc = []
-                if archivo_contrato is None:
-                    faltantes_doc.append("contrato firmado")
-                if archivo_dni is None:
-                    faltantes_doc.append("copia de DNI")
-                errores.append(f"❌ Falta subir: {', '.join(faltantes_doc)}.")
 
             # Validar reingreso (bloqueo + popup advertencia)
             dni_limpio = normalizar_dni(limpiar_texto(campos.get("DNI", "")))
@@ -1605,11 +1523,7 @@ def mostrar_formulario(hoja_colaboradores, hoja_ubicaciones, hoja_asistencia=Non
             # tienen cuota de almacenamiento propia y la subida fallaba con
             # "storageQuotaExceeded"). Confirmado 02/11/2026.
             if requiere_documentos:
-                # OJO: usa `razon` (valor interno, p. ej. "NOGALES HIGH SAC"), NO
-                # campos["RAZON SOCIAL"] — esa ya viene traducida a la forma
-                # histórica ("NOGALES HIGH S.A.C.") por razon_social_historica(),
-                # que no es la misma forma que usa CARPETA_ONEDRIVE_POR_RAZON.
-                razon_carpeta = carpeta_onedrive_dealer(razon) or "SIN_RAZON"
+                razon_carpeta = carpeta_onedrive_dealer(campos.get("RAZON SOCIAL", "")) or "SIN_RAZON"
                 try:
                     nombre_doc = f"{dni_limpio} - {campos.get('NOMBRES','')} {campos.get('APELLIDO PATERNO','')}".strip()
                     carpeta_contrato = os.path.join(RUTA_WEB_UPLOADS_ONEDRIVE, razon_carpeta, "CONTRATOS NUEVOS USUARIOS")
