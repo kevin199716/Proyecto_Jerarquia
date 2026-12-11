@@ -51,19 +51,19 @@
     "password": "No_olvidar2026@",
     "rol": "presencialidad",
     "estado": "activo",
-    "razon": "NOGALES HIGH SAC"
+    "razon": "NOGALES HIGH S.A.C."
   },
   "nogales_bo1": {
     "password": "Nogales_BO1@2026",
     "rol": "presencialidad",
     "estado": "activo",
-    "razon": "NOGALES HIGH SAC"
+    "razon": "NOGALES HIGH S.A.C."
   },
   "nogales_bo2": {
     "password": "Nogales_BO2@2026",
     "rol": "presencialidad",
     "estado": "activo",
-    "razon": "NOGALES HIGH SAC"
+    "razon": "NOGALES HIGH S.A.C."
   },
   "konecta_presencialidad": {
     "password": "Konecta@2026",
@@ -87,25 +87,25 @@
     "password": "GrupoCreed@2026",
     "rol": "presencialidad",
     "estado": "activo",
-    "razon": "GRUPO CREED SAC"
+    "razon": "GRUPO CREED S.A.C."
   },
   "creed_presencialidad": {
     "password": "GrupoCreed@2026",
     "rol": "presencialidad",
     "estado": "activo",
-    "razon": "GRUPO CREED SAC"
+    "razon": "GRUPO CREED S.A.C."
   },
   "grupocreed_bo1": {
     "password": "GrupoCreed_BO1@2026",
     "rol": "presencialidad",
     "estado": "activo",
-    "razon": "GRUPO CREED SAC"
+    "razon": "GRUPO CREED S.A.C."
   },
   "grupocreed_bo2": {
     "password": "GrupoCreed_BO2@2026",
     "rol": "presencialidad",
     "estado": "activo",
-    "razon": "GRUPO CREED SAC"
+    "razon": "GRUPO CREED S.A.C."
   },
   "capacitacion1": {
     "password": "Cap1#A7mQ26",
@@ -182,7 +182,7 @@
     "rol": "dealer",
     "estado": "activo",
     "activo_comercial": true,
-    "razon": "NOGALES HIGH SAC"
+    "razon": "NOGALES HIGH S.A.C."
   },
   "konecta_alta": {
     "password": "KonectaAlta@2026!",
@@ -196,14 +196,14 @@
     "rol": "dealer",
     "estado": "activo",
     "activo_comercial": true,
-    "razon": "GRUPO CREED SAC"
+    "razon": "GRUPO CREED S.A.C."
   },
   "creed_alta": {
     "password": "CreedAlta@2026!",
     "rol": "dealer",
     "estado": "activo",
     "activo_comercial": true,
-    "razon": "GRUPO CREED SAC"
+    "razon": "GRUPO CREED S.A.C."
   },
   "multiforce_alta2": {
     "password": "MultiAlta2@2026!",
@@ -224,7 +224,7 @@
     "rol": "dealer",
     "estado": "activo",
     "activo_comercial": true,
-    "razon": "NOGALES HIGH SAC"
+    "razon": "NOGALES HIGH S.A.C."
   },
   "atc_alta": {
     "password": "ATCAlta@2026!",
@@ -255,7 +255,7 @@
     "rol": "dealer",
     "estado": "activo",
     "activo_comercial": true,
-    "razon": "GRUPO CREED SAC",
+    "razon": "GRUPO CREED S.A.C.",
     "subcanal_fijo": "OUTBOUND"
   }
 }
