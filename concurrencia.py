@@ -21,13 +21,28 @@ def _ahora() -> datetime:
 
 
 def _parse_timestamp(valor: str):
-    try:
-        return datetime.strptime(valor, "%Y-%m-%d %H:%M:%S.%f").replace(tzinfo=zona_peru)
-    except Exception:
+    """
+    OJO con la zona horaria: hay que usar zona_peru.localize(), NUNCA
+    .replace(tzinfo=zona_peru).
+
+    pytz guarda en el objeto de zona el offset histórico más antiguo que
+    conoce; para America/Lima ese es el LMT de -05:08, no el -05:00 actual.
+    .replace(tzinfo=...) se lo pega tal cual, así que el timestamp leído de
+    la hoja quedaba 8 minutos corrido respecto de _ahora() (que sí viene
+    normalizado a -05:00 porque usa datetime.now(zona)).
+
+    Efecto práctico del bug: "ahora - ts" salía negativo y la comparación
+    "<= 30 segundos" daba True durante los primeros 8 min 30 s de vida de la
+    fila. O sea el candado duraba 8 min y medio en vez de 30 segundos, y el
+    usuario veía "Otro registro con el DNI X se está procesando" aunque
+    nadie más estuviera registrando ese DNI. Corregido 14/12/2026.
+    """
+    for formato in ("%Y-%m-%d %H:%M:%S.%f", "%Y-%m-%d %H:%M:%S"):
         try:
-            return datetime.strptime(valor, "%Y-%m-%d %H:%M:%S").replace(tzinfo=zona_peru)
+            return zona_peru.localize(datetime.strptime(valor, formato))
         except Exception:
-            return None
+            continue
+    return None
 
 
 def obtener_hoja_locks(nombre_hoja: str = "maestra_vendedores", nombre_worksheet: str = "LOCKS_ALTA"):
@@ -82,7 +97,10 @@ def intentar_lock_sheet(hoja_locks, dni: str, usuario: str, ttl_segundos: int = 
         if fila_dni.strip() != dni:
             continue
         ts = _parse_timestamp(fila_ts.strip())
-        if ts and (ahora - ts) <= timedelta(seconds=ttl_segundos):
+        # abs(): si el reloj del servidor se corre unos segundos, una fila con
+        # timestamp "en el futuro" igual debe contar como vigente en vez de
+        # considerarse válida para siempre.
+        if ts and abs(ahora - ts) <= timedelta(seconds=ttl_segundos):
             vigentes_mismo_dni += 1
 
     if vigentes_mismo_dni > 0:
